@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WebTransport Reproducer</title>
+</head>
+<body>
+    <script>
+        const url = `https://localhost:4433`;
+        let transport = null;
+        let streamWriter = null;
+        let streamReader = null;
+
+        // Helper function to convert hex string to Uint8Array
+        function hexToUint8Array(hexString) {
+            return new Uint8Array(hexString.match(/.{1,2}/g).map(byte => parseInt(byte, 16)));
+        }
+
+        // Certificate hash for self-signed ECDSA P-256 certificate (SHA-256 of entire certificate)
+        const certHash = hexToUint8Array('8272fb88c1bd91ebe04b594f83278ca89af0fba9928c450c91152f8451940b9b');
+
+        async function connect() {
+            console.log(`Connecting to ${url}...`);
+
+            // Use serverCertificateHashes for the self-signed certificate
+            transport = new WebTransport(url, {
+                serverCertificateHashes: [{
+                    algorithm: "sha-256",
+                    value: certHash
+                }]
+            });
+
+            transport.closed.then((e) => {
+                console.log(`Transport closed: ${e.closeCode}, ${e.reason}`);  // PROBLEM: this isn't executed when using webtransport-go and the exception is triggered instead
+            }).catch((e) => {
+                console.error(`Transport close rejected: ${e}`)
+            });
+
+            await transport.ready;
+
+            console.log('Connected successfully');
+
+            // Set up a bidirectional stream
+            const stream = await transport.createBidirectionalStream();
+            streamReader = stream.readable.getReader();
+            streamWriter = stream.writable.getWriter();
+            console.log('Stream ready');
+
+            readStream();
+
+            // Send some data to the service
+            setTimeout(() => {
+                const data = new Uint8Array([1, 2, 3, 4, 5]);
+                console.log(`Sending via stream: [${Array.from(data).join(', ')}]`);
+                streamWriter.write(data);
+            }, 10);
+
+        }
+
+        async function readStream() {
+            try {
+                while (true) {
+                    const { done, value } = await streamReader.read();
+                    console.log(`Stream received ${value.length} bytes: [${Array.from(value).join(', ')}]`);
+                }
+            } catch (error) {
+                console.error(`Stream read error: ${error.message}`);
+            }
+        }
+
+        connect();
+    </script>
+</body>
+</html>
